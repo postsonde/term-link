@@ -4,7 +4,7 @@
 
 # ⚡term-⇄-link▸
 
-![term-link Demo](termlink.gif)
+![term-link Demo](term-link.gif)
 
 ### Smart Terminal URL Router, Omnibox & Newsboat Suite
 > **RAW INTERFACE // postsonde**  
