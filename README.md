@@ -1,7 +1,6 @@
+> **⚡ RAW INTERFACE // postsonde** 
 <div align="center">
-
-> **⚡ RAW INTERFACE // postsonde**  
-
+ 
 # ⚡term-⇄-link▸
 
 ![term-link Demo](term-link.gif)
