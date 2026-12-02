@@ -6,7 +6,7 @@
 ![term-link Demo](term-link.gif)
 
 ### Smart Terminal URL Router, Omnibox & Newsboat Suite
-> **RAW INTERFACE // postsonde**  
+> **⚡ RAW INTERFACE // postsonde**  
 > Stateless Unix-style URL dispatcher & terminal omnibox for **Newsboat**, **w3m**, **mpv**, etc. and shell workflows.
 > **Unix Philosophy:** `term-⇄-link▸` acts strictly as a stateless, zero-overhead link dispatcher—it opens papers directly in **Zathura** or **`pdftotext`** rather than piping into heavyweight literature workspaces (like `papr`), keeping your tools fast, modular, 
 
