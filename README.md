@@ -1,7 +1,7 @@
 > **⚡ RAW INTERFACE // postsonde** 
 <div align="center">
  
-# ⚡term-⇄-link▸
+# ⚡term-⇄-link ▸ 🔮
 
 ![term-link Demo](term-link.gif)
 
@@ -21,7 +21,7 @@
 
 ---
 
-## 🎯 Why ⚡term-⇄-link▸?
+## 🎯 Why ⚡term-⇄-link▸ 🌑 ?
 
 > **Stateless Unix Philosophy:** Unlike classic URL openers (`urlview`, `urlscan`) that simply dump every link into one browser—or bloated all-in-one suites that lock your data into proprietary databases—**`⚡term-⇄-link▸`** is a zero-state dispatcher. It inspects each URL and routes it straight to the best lightweight Unix tool for the job (`mpv`, `wiki-tui`, `w3m`, `zathura`, or `piper`), keeping every tool modular, fast, and decoupled.
 
