@@ -5,7 +5,7 @@
 
 ![term-link Demo](term-link.gif)
 
-### Smart Terminal URL Router, Omnibox & Newsboat Suite
+### Smart Terminal URL Router, 🔮 Omnibox & Newsboat Suite
 > **⚡ RAW INTERFACE // postsonde**  
 > Stateless Unix-style URL dispatcher & terminal omnibox for **Newsboat**, **w3m**, **mpv**, etc. and shell workflows.
 > **Unix Philosophy:** `term-⇄-link▸` acts strictly as a stateless, zero-overhead link dispatcher—it opens papers directly in **Zathura** or **`pdftotext`** rather than piping into heavyweight literature workspaces (like `papr`), keeping your tools fast, modular, 
@@ -53,7 +53,7 @@ Modern web browsing is slow, noisy, and full of trackers. **`⚡term-⇄-link▸
 ## ✨ Key Features
 
 ### 🔍 Search & Smart Auto-Routing
-* 🔒 **Private Omnibox (`tm`):** Enter URLs or search queries without leaving traces in `~/.bash_history`—or press **`Enter`** to grab your clipboard automatically.
+* 🔮 **Private Omnibox (`tm`):** Enter URLs or search queries without leaving traces in `~/.bash_history`—or press **`Enter`** to grab your clipboard automatically.
 * 🦆 **DuckDuckGo Terminal Search (`ddgr`):** Type regular search terms instead of a URL to browse the top 9 results right inside your terminal (with automatic `w3m` HTML fallback).
 * 📚 **Wikipedia Auto-Router (`wiki-tui`):** Automatically detects `*.wikipedia.org/wiki/...` links, parses the language code and article title, and opens them directly in **`wiki-tui`**.
 * 🐙 **GitHub & GitLab Repo README Preview:** Opening a `://github.com<user>/<repo>` or `://gitlab.com<user>/<repo>` link fetches `README.md` directly and renders it cleanly via `pandoc` + `w3m` (or `less`) in your terminal.
