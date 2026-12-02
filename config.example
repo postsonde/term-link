@@ -1,0 +1,27 @@
+# ░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█░▒▓█
+# ⚡ RAW INTERFACE // postsonde  ::  term-link User Configuration
+#    Location: ~/.config/term-link/config
+# █▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░
+
+# ── 🎬 MEDIA PLAYER (mpv) ────────────────────────────────────────────────
+# 1 = Clean alternate player screen with top spinner & bottom AV statusline
+# 0 = Raw, unmodified mpv console output
+MPV_SPINNER=1
+
+# ── 📁 EXPORTS (Markdown & PDF) ──────────────────────────────────────────
+# Target directory for saved Markdown (Option 5) and PDF (Option 8) files
+SAVE_DIR="$HOME/Downloads/Articles"
+
+# ── 📄 PDF & ARXIV VIEWER ────────────────────────────────────────────────
+# Recommended optional PDF viewer (sudo nala install zathura zathura-pdf-poppler)
+# Tip: Press Ctrl+R inside Zathura to toggle Dark Mode
+# Leave empty ("") to extract and read PDFs directly in terminal (pdftotext | less)
+PDF_VIEWER=""
+
+# ── 🎧 HEADLESS / AUDIO-ONLY MODE ────────────────────────────────────────
+# Force audio-only playback in mpv (--no-video + bestaudio stream)
+# 0 = normal video up to 1080p (auto-switches to audio-only over SSH / headless)
+# 1 = always force audio-only playback even on desktop
+MPV_NO_VIDEO=0
+
+# █▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░█▓▒░

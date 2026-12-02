@@ -1,0 +1,855 @@
+#!/usr/bin/env bash
+# ⚡term-⇄-link▸ - Smart Terminal URL Router for terminal applications (Newsboat, w3m, mpv etc.)
+# Copylight (L) 2026 postsonde.github.io
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://gnu.org>.
+
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+
+VERSION="1.0.0"
+# Default settings (can be overridden in ~/.config/term-link/config)
+MPV_SPINNER="${MPV_SPINNER:-1}"
+SAVE_DIR="${SAVE_DIR:-$HOME/Downloads/Articles}"
+PDF_VIEWER="${PDF_VIEWER:-}"
+
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/term-link/config"
+[[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE"
+
+URL="${1:-}"
+HAS_ARG=0
+if [[ -n "$URL" ]]; then
+  HAS_ARG=1
+  printf "\e[12;1H\e[J"
+fi
+
+
+if [[ "$URL" == "-h" || "$URL" == "--help" ]]; then
+  printf "\e[1;38;2;255;121;198m⚡term-⇄-link▸\e[0m \e[1;36m[URL | Search]\e[0m\n\n"
+  printf "\e[1;38;2;189;147;249mSmart URL router & omnibox for terminal applications:\e[0m\n"
+  printf "  \e[1;32m•\e[0m \e[1mNo arguments:\e[0m \e[38;2;139;233;253mPrivate URL / Search prompt (not saved in shell history)\e[0m\n"
+  printf "  \e[1;32m•\e[0m \e[1mPress [Enter]:\e[0m \e[38;2;80;250;123mGrab URL automatically from clipboard\e[0m\n"
+  printf "  \e[1;32m•\e[0m \e[1mAuto-routing:\e[0m \e[38;2;241;250;140mDuckDuckGo search (ddgr), Wikipedia (wiki-tui) & media (mpv)\e[0m\n"
+  printf "  \e[1;32m•\e[0m \e[1mNumpad menu:\e[0m \e[38;2;255;184;108mReader View, Browser, w3m, Clipboard, MD, TTS, PDF, mpv\e[0m\n"
+  exit 0
+fi
+
+if [[ "$URL" == "-v" || "$URL" == "--version" ]]; then
+  printf "\e[1;38;2;255;121;198mterm-link\e[0m \e[1;34mv%s\e[0m \e[38;2;189;147;249m(GNU GPLv3)\e[0m\n" "$VERSION"
+  exit 0
+fi
+
+# Colors (Adaptive high-contrast Dracula accents — works on dark & light terminals)
+C_BORDER=$'\e[0;90m'
+C_CYAN=$'\e[1;36m'
+C_GREEN=$'\e[1;32m'
+C_YELLOW=$'\e[1;35m'
+C_RED=$'\e[1;31m'
+C_TEXT=$'\e[1m'
+C_RESET=$'\e[0m'
+
+# Helper: Clear UI area without touching Newsboat's top banner (lines 1-11)
+clear_ui_area() {
+  if [[ "$HAS_ARG" -eq 1 ]]; then
+    printf "\e[12;1H\e[J" >/dev/tty 2>/dev/null || true
+  else
+    clear >/dev/tty 2>/dev/null || true
+  fi
+}
+
+# Helper: Animated terminal spinner
+SPINNER_PID=""
+
+start_spinner() {
+  local msg="${1:-Loading...}"
+  tput civis 2>/dev/null || true
+  (
+    local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+    local i=0
+    while true; do
+      printf "\r\e[2K\e[1;38;2;255;121;198m%s\e[0m \e[38;2;139;233;253m%s\e[0m" "${frames[$i]}" "$msg" >/dev/tty
+      i=$(( (i + 1) % ${#frames[@]} ))
+      sleep 0.08
+    done
+  ) &
+  SPINNER_PID=$!
+}
+
+stop_spinner() {
+  if [[ -n "$SPINNER_PID" ]]; then
+    kill "$SPINNER_PID" 2>/dev/null || true
+    wait "$SPINNER_PID" 2>/dev/null || true
+    SPINNER_PID=""
+    printf "\r\e[2K" >/dev/tty
+    tput cnorm 2>/dev/null || true
+  fi
+}
+
+cleanup_all() {
+  stop_spinner
+  rm -f /tmp/term-link-page.*.html /tmp/term-link-pdf.*.pdf /tmp/term-link-tts.*.txt 2>/dev/null || true
+  if [[ "$HAS_ARG" -eq 1 ]]; then
+    printf "\e[12;1H\e[J" >/dev/tty 2>/dev/null || true
+  fi
+}
+trap 'cleanup_all' EXIT
+
+run_mpv() {
+  local target_url="$1"
+
+  if ! command -v mpv >/dev/null 2>&1; then
+    echo "Error: mpv is not installed." >&2
+    return 1
+  fi
+
+  local deco_pid=""
+  local bottom_row
+  bottom_row=$(tput lines 2>/dev/null || echo 24)
+
+  if [[ "${MPV_SPINNER:-1}" -eq 1 ]]; then
+    # Start clean alternate screen & spinner IMMEDIATELY (covers yt-dlp resolving + mpv buffering!)
+    tput smcup 2>/dev/null || true
+    tput clear 2>/dev/null || true
+    tput civis 2>/dev/null || true
+
+    (
+      local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+      local i=0
+      while true; do
+        printf "\e[1;1H\e[2K\e[1;38;2;255;121;198m%s\e[0m \e[38;2;139;233;253m🎬 ⚡term-⇄-link▸ resolving & playing via mpv...\e[0m\e[%s;1H" "${frames[$i]}" "$bottom_row" >/dev/tty
+        i=$(( (i + 1) % ${#frames[@]} ))
+        sleep 0.1
+      done
+    ) &
+    deco_pid=$!
+  fi
+
+  local is_headless=0
+  if [[ "${MPV_NO_VIDEO:-0}" -eq 1 ]] || [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+    is_headless=1
+  fi
+
+  local mpv_args=(
+    --cache=yes
+    --demuxer-max-bytes=150M
+    --demuxer-readahead-secs=60
+  )
+  [[ $is_headless -eq 1 ]] && mpv_args+=(--no-video)
+
+  # Fast-resolve streams directly via yt-dlp -g while spinner is already running
+  if [[ "${target_url,,}" == *.mp4* || "${target_url,,}" == *.m3u8* ]]; then
+    mpv_args+=(--no-ytdl --user-agent="Mozilla/5.0" "$target_url")
+  elif command -v yt-dlp >/dev/null 2>&1; then
+    local resolved_urls=()
+    mapfile -t resolved_urls < <(yt-dlp -g --no-warnings --no-playlist \
+      --extractor-args "youtube:player_client=android" \
+      -f "$([[ $is_headless -eq 1 ]] && echo 'bestaudio/best' || echo 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best')" \
+      "$target_url" 2>/dev/null || true)
+
+    if [[ ${#resolved_urls[@]} -eq 2 ]]; then
+      mpv_args+=(--no-ytdl --audio-file="${resolved_urls[1]}" "${resolved_urls[0]}")
+    elif [[ ${#resolved_urls[@]} -eq 1 && -n "${resolved_urls[0]}" ]]; then
+      mpv_args+=(--no-ytdl "${resolved_urls[0]}")
+    else
+      mpv_args+=("$target_url")
+    fi
+  else
+    mpv_args+=("$target_url")
+  fi
+
+  if [[ "${MPV_SPINNER:-1}" -eq 1 ]]; then
+    printf "\e[%s;1H" "$bottom_row" >/dev/tty
+    local mpv_rc=0
+    mpv "${mpv_args[@]}" --msg-level=all=no,statusline=status </dev/tty >/dev/tty 2>&1 || mpv_rc=$?
+
+    [[ -n "$deco_pid" ]] && kill "$deco_pid" 2>/dev/null || true
+    [[ -n "$deco_pid" ]] && wait "$deco_pid" 2>/dev/null || true
+    tput rmcup 2>/dev/null || true
+    tput cnorm 2>/dev/null || true
+    # Clean lower area on main screen while keeping Newsboat top banner intact
+    clear_ui_area
+  else
+    mpv "$target_url" </dev/tty >/dev/tty 2>&1
+    clear_ui_area
+  fi
+}
+# Helper: Open URL in default browser using private/incognito mode
+open_incognito() {
+  local target_url="$1"
+  local default_desktop=""
+
+  if command -v xdg-settings >/dev/null 2>&1; then
+    default_desktop=$(xdg-settings get default-web-browser 2>/dev/null || true)
+  fi
+
+  case "${default_desktop,,}" in
+    *brave*)
+      brave-browser --incognito "$target_url" >/dev/null 2>&1 &
+      ;;
+    *google-chrome*)
+      google-chrome --incognito "$target_url" >/dev/null 2>&1 &
+      ;;
+    *chromium*)
+      chromium --incognito "$target_url" >/dev/null 2>&1 &
+      ;;
+    *vivaldi*)
+      vivaldi --incognito "$target_url" >/dev/null 2>&1 &
+      ;;
+    *microsoft-edge*)
+      microsoft-edge --inprivate "$target_url" >/dev/null 2>&1 &
+      ;;
+    *firefox*)
+      firefox --private-window "$target_url" >/dev/null 2>&1 &
+      ;;
+    *librewolf*)
+      librewolf --private-window "$target_url" >/dev/null 2>&1 &
+      ;;
+    *floorp*)
+      floorp --private-window "$target_url" >/dev/null 2>&1 &
+      ;;
+    *zen*)
+      zen-browser --private-window "$target_url" >/dev/null 2>&1 &
+      ;;
+    *)
+      xdg-open "$target_url" >/dev/null 2>&1 &
+      ;;
+  esac
+}
+
+# Helper: Extract clean title from HTML for filenames (fallback: "article")
+extract_safe_title() {
+  local html_content="$1"
+  local raw_title=""
+
+  raw_title=$(printf '%s' "$html_content" | tr '\n' ' ' | sed -nE 's/.*<[hH]1[^>]*>(.*)<\/[hH]1>.*/\1/p' | sed -E 's/<[^>]*>//g; s/^[[:space:]]+//; s/[[:space:]]+$//' | head -n1 || true)
+
+  if [[ -z "$raw_title" ]]; then
+    raw_title="article"
+  fi
+
+  local clean_title
+  clean_title=$(printf '%s' "$raw_title" | tr ' ' '_' | tr -cd '[:alnum:]äöüÄÖÜß._-' | cut -c1-70)
+  printf '%s' "${clean_title:-article}"
+}
+
+# Helper: Detect article HTML language with system locale fallback
+detect_page_lang() {
+  local target_url="$1"
+  local cached_file="${2:-}"
+  local detected=""
+  local html_src=""
+
+  if [[ -n "$cached_file" && -s "$cached_file" ]]; then
+    html_src=$(cat "$cached_file")
+  else
+    html_src=$(curl -fsSL -A "Mozilla/5.0" --max-time 8 "$target_url" 2>/dev/null || true)
+  fi
+
+  detected=$(printf '%s' "$html_src" \
+    | tr '\n' ' ' \
+    | sed -nE 's/.*<html[^>]*[[:space:]]lang=["'\'']?([a-zA-Z]{2,3})([-_][a-zA-Z0-9]+)?["'\'' >].*/\1/Ip' \
+    | head -n1 || true)
+
+  if [[ -z "$detected" ]]; then
+    local sys_lang="${LANG:-en_US.UTF-8}"
+    detected="${sys_lang%%_*}"
+    detected="${detected%%.*}"
+  fi
+
+  printf '%s' "${detected,,}"
+}
+
+# ==============================================================================
+# HELPER: Route a single URL (Sanitize -> Wikipedia -> Media/mpv -> Numpad Menu)
+# ==============================================================================
+route_url() {
+  local URL="$1"
+
+  start_spinner "⚡ Resolving link & checking media..."
+
+  # Strip common tracking parameters while preserving functional query params
+  if [[ "$URL" == *"?"* ]]; then
+    local BASE_URL="${URL%%\?*}"
+    local QUERY_STR="${URL#*\?}"
+    local CLEAN_PARAMS=()
+    local PARAMS=()
+    IFS='&' read -ra PARAMS <<< "$QUERY_STR"
+    for p in "${PARAMS[@]}"; do
+      case "${p,,}" in
+        utm_*|fbclid=*|gclid=*|dclid=*|msclkid=*|mc_cid=*|mc_eid=*|igshid=*|si=*|ref=rss|source=rss)
+          ;;
+        *)
+          CLEAN_PARAMS+=("$p")
+          ;;
+      esac
+    done
+    if [[ ${#CLEAN_PARAMS[@]} -gt 0 ]]; then
+      URL="${BASE_URL}?$(IFS='&'; echo "${CLEAN_PARAMS[*]}")"
+    else
+      URL="$BASE_URL"
+    fi
+  fi
+
+  # Normalize URL (ensure protocol prefix if missing)
+  [[ "$URL" != *"://"* ]] && URL="https://$URL"
+
+  # Extract hostname and clean site name (without www.)
+  local HOST="${URL#*://}"
+  HOST="${HOST%%/*}"
+  HOST="${HOST%%:*}"
+  HOST="${HOST%%\?*}"
+  HOST="${HOST,,}"
+  local SITE_NAME="${HOST#www.}"
+
+  local CLEAN_URL="${URL%%[?#]*}"
+  local CLEAN_URL_LOWER="${CLEAN_URL,,}"
+
+  # 1. Route Wikipedia articles directly to wiki-tui (if installed)
+  if [[ "$HOST" =~ ^([a-z]{2,3})(\.m)?\.wikipedia\.org$ ]] && [[ "$CLEAN_URL" == *"/wiki/"* ]] && command -v wiki-tui >/dev/null 2>&1; then
+    local WIKI_LANG="${BASH_REMATCH[1]}"
+    local WIKI_SLUG="${CLEAN_URL#*/wiki/}"
+    local WIKI_TITLE="$WIKI_SLUG"
+
+    if command -v python3 >/dev/null 2>&1; then
+      WIKI_TITLE=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]).replace("_", " "))' "$WIKI_SLUG" 2>/dev/null || echo "${WIKI_SLUG//_/ }")
+    else
+      WIKI_TITLE="${WIKI_SLUG//_/ }"
+    fi
+
+    stop_spinner
+    wiki-tui -l "$WIKI_LANG" "$WIKI_TITLE" || true
+    clear_ui_area
+    return 0
+  fi
+
+  # 1b. Route ArXiv abstracts & direct .pdf links cleanly (PDF viewer or pdftotext in terminal)
+  if [[ "$HOST" == "arxiv.org" && "$CLEAN_URL" == *"/abs/"* ]]; then
+    URL="${CLEAN_URL/\/abs\///pdf/}.pdf"
+    CLEAN_URL="$URL"
+    CLEAN_URL_LOWER="${CLEAN_URL,,}"
+  elif [[ "$HOST" == "arxiv.org" && "$CLEAN_URL" == *"/pdf/"* && "$CLEAN_URL_LOWER" != *.pdf ]]; then
+    URL="${CLEAN_URL}.pdf"
+    CLEAN_URL="$URL"
+    CLEAN_URL_LOWER="${CLEAN_URL,,}"
+  fi
+
+  if [[ "$CLEAN_URL_LOWER" == *.pdf ]]; then
+    stop_spinner
+      if [[ -n "$PDF_VIEWER" ]] && command -v "$PDF_VIEWER" >/dev/null 2>&1; then
+        start_spinner "📄 Downloading PDF for $PDF_VIEWER..."
+        local TMP_PDF
+        TMP_PDF=$(mktemp /tmp/term-link-pdf.XXXXXX.pdf)
+        if curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0" --max-time 20 "$URL" -o "$TMP_PDF" 2>/dev/null && [[ "$(head -c 5 "$TMP_PDF" 2>/dev/null)" == "%PDF-" ]]; then
+          stop_spinner
+          setsid bash -c '"$1" "$2" >/dev/null 2>&1; rm -f "$2"' _ "$PDF_VIEWER" "$TMP_PDF" >/dev/null 2>&1 < /dev/null &
+          sleep 0.3
+          return 0
+        fi
+        stop_spinner
+        rm -f "$TMP_PDF"
+        printf "\n\e[1;31mError: Could not download valid PDF from %s\e[0m\n" "$URL" >&2
+        sleep 1.5
+        return 1
+    elif command -v pdftotext >/dev/null 2>&1; then
+      start_spinner "📄 Extracting PDF text for terminal reading..."
+      local TMP_PDF
+      TMP_PDF=$(mktemp /tmp/term-link-pdf.XXXXXX.pdf)
+      if curl -fsSL -A "Mozilla/5.0" --max-time 15 "$URL" -o "$TMP_PDF" 2>/dev/null; then
+        stop_spinner
+        pdftotext -layout "$TMP_PDF" - 2>/dev/null | less -R || true
+        rm -f "$TMP_PDF"
+        clear_ui_area
+        return 0
+      fi
+      stop_spinner
+      rm -f "$TMP_PDF"
+    fi
+  fi
+
+  # 1d. Render GitHub & GitLab repository README directly in terminal
+  if [[ "$HOST" == "github.com" || "$HOST" == "gitlab.com" ]] && [[ "$CLEAN_URL" != *"/-/"* ]] && [[ "$CLEAN_URL" =~ ^https?://(github|gitlab)\.com/([^/]+)/(.+)/?$ ]]; then
+    local G_HOST="${BASH_REMATCH[1]}"
+    local G_USER="${BASH_REMATCH[2]}"
+    local G_REPO="${BASH_REMATCH[3]%/}"; G_REPO="${G_REPO%.git}"
+    case "${G_USER,,}" in
+      topics|explore|trending|settings|notifications|marketplace|orgs|login|signup|about|pricing|features|users|groups|projects) ;;
+      *)
+        local RAW_README=""
+        if [[ "$G_HOST" == "github" ]]; then
+          RAW_README=$(curl -fsSL -A "Mozilla/5.0" --connect-timeout 2 --max-time 4 "https://raw.githubusercontent.com/${G_USER}/${G_REPO}/HEAD/README.md" 2>/dev/null || true)
+        else
+          RAW_README=$(curl -fsSL -A "Mozilla/5.0" --connect-timeout 2 --max-time 4 "https://gitlab.com/${G_USER}/${G_REPO}/-/raw/HEAD/README.md" 2>/dev/null || true)
+          [[ -z "$RAW_README" ]] && RAW_README=$(curl -fsSL -A "Mozilla/5.0" --connect-timeout 2 --max-time 4 "https://gitlab.com/${G_USER}/${G_REPO}/-/raw/main/README.md" 2>/dev/null || true)
+          [[ -z "$RAW_README" ]] && RAW_README=$(curl -fsSL -A "Mozilla/5.0" --connect-timeout 2 --max-time 4 "https://gitlab.com/${G_USER}/${G_REPO}/-/raw/master/README.md" 2>/dev/null || true)
+        fi
+        if [[ -n "$RAW_README" ]]; then
+          stop_spinner
+          if command -v pandoc >/dev/null 2>&1 && command -v w3m >/dev/null 2>&1; then
+            printf '%s' "$RAW_README" | pandoc -f gfm -t html | w3m -T text/html || true
+          else
+            printf '%s\n' "$RAW_README" | less -R || true
+          fi
+          clear_ui_area
+          return 0
+        fi
+        ;;
+    esac
+  fi
+
+  # 2. Route media platforms, podcasts and direct media files directly to mpv
+  local IS_MEDIA=0
+  local CACHED_HTML_FILE=""
+
+  case "$CLEAN_URL_LOWER" in
+    *.mp4|*.mkv|*.webm|*.avi|*.mov|*.mp3|*.ogg|*.flac|*.m4a|*.opus|*.m3u8)
+      IS_MEDIA=1
+      ;;
+    *youtube*|*youtu.be/*|*arte.tv/*|*zdf.de/*|*ardmediathek.de/*|*vimeo*|*twitch.tv/*|*odysee*|*dailymotion*)
+      # Instant fast-path: skip yt-dlp --simulate and hand straight over to mpv
+      IS_MEDIA=1
+      ;;
+    *)
+      CACHED_HTML_FILE=$(mktemp /tmp/term-link-page.XXXXXX.html)
+      local PAGE_HTML=""
+      if curl -sL --compressed -A "Mozilla/5.0" --connect-timeout 1 --max-time 1.8 "$URL" -o "$CACHED_HTML_FILE" 2>/dev/null && [[ -s "$CACHED_HTML_FILE" ]]; then
+        PAGE_HTML=$(cat "$CACHED_HTML_FILE")
+      else
+        rm -f "$CACHED_HTML_FILE"
+        CACHED_HTML_FILE=""
+      fi
+
+      # A) Check og:video first using cached HTML (handles attribute order & escaped slashes, e.g. Tagesschau)
+      if [[ -n "$PAGE_HTML" ]]; then
+        local OG_VIDEO
+        OG_VIDEO=$(printf '%s' "$PAGE_HTML" \
+          | tr '\n' ' ' \
+          | sed 's#\\/#/#g' \
+          | grep -oiE '<meta[^>]+og:video[^>]+>' \
+          | grep -oiE 'content=["'\'']https?://[^"'\'']+["'\'']' \
+          | sed -E 's/^content=["'\'']//I; s/["'\'']$//' \
+          | head -n 1 || true)
+
+        if [[ -n "$OG_VIDEO" ]]; then
+          case "${OG_VIDEO,,}" in
+            *.mp4*|*.m3u8*|*.webm*|*.mp3*)
+              URL="$OG_VIDEO"
+              IS_MEDIA=1
+              ;;
+            *)
+              local PLAYER_HTML ALL_STREAMS BEST_STREAM
+              PLAYER_HTML=$(curl -sL --compressed -A "Mozilla/5.0" --connect-timeout 1 --max-time 1.8 "$OG_VIDEO" 2>/dev/null | sed 's#\\/#/#g' || true)
+              ALL_STREAMS=$(printf '%s' "$PLAYER_HTML" | grep -oE 'https://[^"&'\'' <>]+\.(mp4|m3u8)' || true)
+
+              BEST_STREAM=$(printf '%s\n' "$ALL_STREAMS" | grep 'webxxl' | head -n 1 || true)
+              [[ -z "$BEST_STREAM" ]] && BEST_STREAM=$(printf '%s\n' "$ALL_STREAMS" | grep 'webxl' | head -n 1 || true)
+              [[ -z "$BEST_STREAM" ]] && BEST_STREAM=$(printf '%s\n' "$ALL_STREAMS" | head -n 1 || true)
+
+              if [[ -n "$BEST_STREAM" ]]; then
+                URL="$BEST_STREAM"
+                IS_MEDIA=1
+              fi
+              ;;
+          esac
+        fi
+      fi
+
+      # B) Fallback: only run yt-dlp --simulate if HTML failed or contains video/player hints
+      if [[ $IS_MEDIA -eq 0 ]] && command -v yt-dlp >/dev/null 2>&1; then
+        if [[ -z "$PAGE_HTML" ]] || printf "%s" "$PAGE_HTML" | grep -qiE "(<video|jwplayer|videojs|bitmovin|kaltura|brightcove|\.m3u8|\.mp4|player\.vimeo|youtube\.com/embed)"; then
+          if timeout 1.8 yt-dlp --ies "default,-generic" --simulate --quiet --no-warnings --no-playlist --playlist-items 1 "$URL" >/dev/null 2>&1; then
+            IS_MEDIA=1
+          fi
+        fi
+      fi
+      ;;
+  esac
+
+  stop_spinner
+
+  if [[ $IS_MEDIA -eq 1 ]]; then
+    [[ -n "$CACHED_HTML_FILE" ]] && rm -f "$CACHED_HTML_FILE" 2>/dev/null || true
+    run_mpv "$URL"
+    return 0
+  fi
+  # 3. Interactive Numpad action menu for regular articles/links
+  while true; do
+    clear_ui_area
+
+    local TERM_COLS MIN_INNER URL_NEEDED INNER_W MAX_URL_W DISPLAY_URL
+    TERM_COLS=$(tput cols 2>/dev/null || echo 80)
+    MIN_INNER=67
+    URL_NEEDED=$(( ${#URL} + 4 ))
+    INNER_W=$MIN_INNER
+
+    [[ $URL_NEEDED -gt $INNER_W ]] && INNER_W=$URL_NEEDED
+    [[ $INNER_W -gt $(( TERM_COLS - 4 )) ]] && INNER_W=$(( TERM_COLS - 4 ))
+
+    MAX_URL_W=$(( INNER_W - 4 ))
+    if [[ ${#URL} -gt $MAX_URL_W ]]; then
+      DISPLAY_URL="${URL:0:$(( MAX_URL_W - 3 ))}..."
+    else
+      DISPLAY_URL="$URL"
+    fi
+
+    local BOX_TOTAL=$(( INNER_W + 2 ))
+    local PAD_LEN=$(( (TERM_COLS - BOX_TOTAL) / 2 ))
+    [[ $PAD_LEN -lt 0 ]] && PAD_LEN=0
+    local PAD
+    PAD=$(printf '%*s' "$PAD_LEN" '')
+
+    local H_TOP H_BOT REM_W H_RIGHT
+    H_TOP=$(printf '─%.0s' $(seq 1 "$INNER_W"))
+    H_BOT=$(printf '─%.0s' $(seq 1 "$INNER_W"))
+    REM_W=$(( INNER_W - 46 ))
+    [[ $REM_W -lt 21 ]] && REM_W=21
+    H_RIGHT=$(printf '─%.0s' $(seq 1 "$REM_W"))
+
+    printf "\n%s${C_BORDER}╭%s╮${C_RESET}\n" "$PAD" "$H_TOP"
+    printf "%s${C_BORDER}│${C_RESET} 🔗 ${C_CYAN}%-*s${C_RESET}${C_BORDER}│${C_RESET}\n" "$PAD" "$MAX_URL_W" "$DISPLAY_URL"
+    printf "%s${C_BORDER}├──────────────────────┬──────────────────────┬%s┤${C_RESET}\n" "$PAD" "$H_RIGHT"
+    printf "%s${C_BORDER}│${C_RESET} ${C_YELLOW}7)${C_RESET} ${C_TEXT}%-17s${C_RESET} ${C_BORDER}│${C_RESET} ${C_YELLOW}8)${C_RESET} ${C_TEXT}%-17s${C_RESET} ${C_BORDER}│${C_RESET} ${C_YELLOW}9)${C_RESET} ${C_TEXT}%-*s${C_RESET}${C_BORDER}│${C_RESET}\n" \
+      "$PAD" "Read aloud (TTS)" "Save clean PDF" "$(( REM_W - 4 ))" "Play in mpv"
+    printf "%s${C_BORDER}│${C_RESET} ${C_YELLOW}4)${C_RESET} ${C_TEXT}%-17s${C_RESET} ${C_BORDER}│${C_RESET} ${C_YELLOW}5)${C_RESET} ${C_TEXT}%-17s${C_RESET} ${C_BORDER}│${C_RESET} ${C_YELLOW}6)${C_RESET} ${C_TEXT}%-*s${C_RESET}${C_BORDER}│${C_RESET}\n" \
+      "$PAD" "Copy URL" "Save minimal MD" "$(( REM_W - 4 ))" "Browser (Normal)"
+    printf "%s${C_BORDER}│${C_RESET} ${C_GREEN}1) %-17s${C_RESET} ${C_BORDER}│${C_RESET} ${C_YELLOW}2)${C_RESET} ${C_TEXT}%-17s${C_RESET} ${C_BORDER}│${C_RESET} ${C_YELLOW}3)${C_RESET} ${C_TEXT}%-*s${C_RESET}${C_BORDER}│${C_RESET}\n" \
+      "$PAD" "Reader View (w3m)" "Full w3m" "$(( REM_W - 4 ))" "Browser (Private)"
+    printf "%s${C_BORDER}├──────────────────────┴──────────────────────┴%s┤${C_RESET}\n" "$PAD" "$H_RIGHT"
+    printf "%s${C_BORDER}│${C_RESET} ${C_RED}0)${C_RESET} ${C_TEXT}%-*s${C_RESET}${C_BORDER}│${C_RESET}\n" "$PAD" "$(( INNER_W - 4 ))" "Back"
+    printf "%s${C_BORDER}╰%s╯${C_RESET}\n" "$PAD" "$H_BOT"
+    printf "%s${C_CYAN}Choice (0-9)${C_RESET} [${C_GREEN}Enter: 1${C_RESET} | ${C_RED}0/⌫: Back${C_RESET}]: " "$PAD"
+    IFS= read -rsn 1 CHOICE < /dev/tty || CHOICE=""
+    if [[ "$CHOICE" == $'\e' ]]; then
+      read -rsn 5 -t 0.05 _ < /dev/tty || true
+      continue
+    fi
+    printf "\n"
+    [[ "$CHOICE" == $'\x7f' || "$CHOICE" == $'\x08' ]] && CHOICE="0"
+
+    CHOICE="${CHOICE:-1}"
+
+    case "$CHOICE" in
+      1)
+        if ! command -v rdrview >/dev/null 2>&1 || ! command -v w3m >/dev/null 2>&1; then
+          printf "%s${C_RED}Error: rdrview or w3m is not installed.${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+        if [[ -n "$CACHED_HTML_FILE" && -s "$CACHED_HTML_FILE" ]]; then
+          rdrview -T title,byline,body -H -u "$URL" < "$CACHED_HTML_FILE" | w3m -T text/html || true
+        else
+          rdrview -T title,byline,body -H "$URL" | w3m -T text/html || true
+        fi
+        ;;
+      2)
+        if ! command -v w3m >/dev/null 2>&1; then
+          printf "%s${C_RED}Error: w3m is not installed. Install it via: sudo nala install w3m${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+        w3m "$URL" || true
+        ;;
+      3)
+        open_incognito "$URL"
+        ;;
+      4)
+        if command -v wl-copy >/dev/null 2>&1 && [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+          printf '%s' "$URL" | wl-copy
+        elif command -v xclip >/dev/null 2>&1; then
+          printf '%s' "$URL" | xclip -selection clipboard
+        elif command -v xsel >/dev/null 2>&1; then
+          printf '%s' "$URL" | xsel --clipboard --input
+        else
+          printf "%s${C_RED}Error: No clipboard tool found (install xclip, xsel, or wl-clipboard).${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+        printf "%s${C_GREEN}✅ Copied URL to clipboard.${C_RESET}\n" "$PAD"
+        sleep 0.8
+        ;;
+      5)
+        if ! command -v rdrview >/dev/null 2>&1 || ! command -v pandoc >/dev/null 2>&1; then
+          printf "%s${C_RED}Error: rdrview and pandoc are required for Markdown export.${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+        mkdir -p "$SAVE_DIR"
+
+        start_spinner "📝 Generating minimal Markdown..."
+        local ARTICLE_HTML SAFE_TITLE OUT_FILE
+        if [[ -n "$CACHED_HTML_FILE" && -s "$CACHED_HTML_FILE" ]]; then
+          ARTICLE_HTML=$(rdrview -T title,byline,body -H -u "$URL" < "$CACHED_HTML_FILE")
+        else
+          ARTICLE_HTML=$(rdrview -T title,byline,body -H "$URL")
+        fi
+        SAFE_TITLE=$(extract_safe_title "$ARTICLE_HTML")
+        OUT_FILE="$SAVE_DIR/${SITE_NAME}_${SAFE_TITLE}_$(date +%Y-%m-%d).md"
+
+        printf '%s' "$ARTICLE_HTML" \
+          | tr '\n' ' ' \
+          | sed -E 's/<img[^>]*>//gi' \
+          | pandoc -f html -t gfm --wrap=none -o "$OUT_FILE"
+        stop_spinner
+
+        printf "%s${C_GREEN}✅ Saved Markdown to: %s${C_RESET}\n" "$PAD" "$OUT_FILE"
+        sleep 1.2
+        ;;
+      6)
+        if ! command -v xdg-open >/dev/null 2>&1; then
+          printf "%s${C_RED}Error: xdg-open is not installed (install xdg-utils).${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+        xdg-open "$URL" >/dev/null 2>&1 &
+        ;;
+      7)
+        if ! command -v rdrview >/dev/null 2>&1 || ! command -v w3m >/dev/null 2>&1; then
+          printf "%s${C_RED}Error: rdrview and w3m are required for text extraction.${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+
+        local PAGE_LANG
+        PAGE_LANG="$(detect_page_lang "$URL" "$CACHED_HTML_FILE")"
+        PAGE_LANG="${PAGE_LANG:-en}"
+
+        local PIPER_VOICE_DIR="${PIPER_VOICE_DIR:-$HOME/.local/share/piper-voices}"
+        declare -A PIPER_VOICES=(
+          [ar]="ar_JO-kareem-medium"
+          [ca]="ca_ES-upc_ona-medium"
+          [cs]="cs_CZ-jirka-medium"
+          [da]="da_DK-talesyntese-medium"
+          [de]="de_DE-thorsten-medium"
+          [el]="el_GR-rapunzelina-low"
+          [en]="en_US-lessac-medium"
+          [es]="es_ES-davefx-medium"
+          [fi]="fi_FI-harri-medium"
+          [fr]="fr_FR-siwis-medium"
+          [hu]="hu_HU-anna-medium"
+          [is]="is_IS-ugla-medium"
+          [it]="it_IT-paola-medium"
+          [nl]="nl_NL-mls-medium"
+          [no]="no_NO-talesyntese-medium"
+          [pl]="pl_PL-darkman-medium"
+          [pt]="pt_BR-faber-medium"
+          [ro]="ro_RO-mihai-medium"
+          [ru]="ru_RU-irina-medium"
+          [sk]="sk_SK-lili-medium"
+          [sl]="sl_SI-artur-medium"
+          [sv]="sv_SE-nst-medium"
+          [tr]="tr_TR-dfki-medium"
+          [uk]="uk_UA-ukrainian_tts-medium"
+          [vi]="vi_VN-vais1000-medium"
+          [zh]="zh_CN-huayan-medium"
+        )
+        local VOICE_NAME="${PIPER_VOICES[$PAGE_LANG]:-${PIPER_VOICES[en]}}"
+        local MODEL_FILE="$PIPER_VOICE_DIR/$VOICE_NAME.onnx"
+
+        local ARTICLE_TEXT
+        if [[ -n "$CACHED_HTML_FILE" && -s "$CACHED_HTML_FILE" ]]; then
+          ARTICLE_TEXT=$(rdrview -T title,body -H -u "$URL" < "$CACHED_HTML_FILE" | w3m -dump -T text/html)
+        else
+          ARTICLE_TEXT=$(rdrview -T title,body -H "$URL" | w3m -dump -T text/html)
+        fi
+        TTS_PID=""
+
+        cleanup_tts() {
+          if [[ -n "$TTS_PID" ]]; then
+            kill -TERM -- "-$TTS_PID" 2>/dev/null || kill -TERM "$TTS_PID" 2>/dev/null || true
+          fi
+          pkill -f "term-link-tts" 2>/dev/null || true
+          rm -f /tmp/term-link-tts.*.txt 2>/dev/null || true
+        }
+
+        trap '' INT
+        trap 'cleanup_tts; cleanup_all' EXIT
+        if [[ -n "$VOICE_NAME" ]] && command -v piper >/dev/null 2>&1 && command -v aplay >/dev/null 2>&1 && [[ -f "$MODEL_FILE" ]]; then
+          printf "%s${C_CYAN}🗣️  Reading article aloud with Piper [%s -> %s]...${C_RESET}\n" "$PAD" "$PAGE_LANG" "$VOICE_NAME"
+
+          local RATE
+          RATE=$(grep -o '"sample_rate"[[:space:]]*:[[:space:]]*[0-9]*' "$MODEL_FILE.json" 2>/dev/null | grep -o '[0-9]*$' || true)
+          RATE="${RATE:-22050}"
+
+          local TMP_TXT
+          TMP_TXT=$(mktemp /tmp/term-link-tts.XXXXXX.txt)
+          printf '%s\n' "$ARTICLE_TEXT" > "$TMP_TXT"
+
+          setsid bash -c '
+            piper -m "$1" --output-raw < "$2" | aplay -q -t raw -f S16_LE -c 1 -r "$3" -
+          ' _ "$MODEL_FILE" "$TMP_TXT" "$RATE" &
+          TTS_PID=$!
+        else
+          trap - INT
+          trap 'cleanup_all' EXIT
+          if [[ ! -f "$MODEL_FILE" ]]; then
+            printf "%s${C_RED}Error: Piper voice '%s' not found in %s. Run install.sh to download it.${C_RESET}\n" "$PAD" "$VOICE_NAME" "$PIPER_VOICE_DIR" >&2
+          else
+            printf "%s${C_RED}Error: piper or aplay is not installed.${C_RESET}\n" "$PAD" >&2
+          fi
+          sleep 1.5
+          continue
+        fi
+
+        read -r -p "${PAD}Press [Enter] to stop and return to menu..." < /dev/tty || true
+        cleanup_tts
+        trap - INT
+        trap 'cleanup_all' EXIT
+        ;;
+      8)
+        if ! command -v rdrview >/dev/null 2>&1 || ! command -v pandoc >/dev/null 2>&1 || ! command -v weasyprint >/dev/null 2>&1; then
+          printf "%s${C_RED}Error: rdrview, pandoc, and weasyprint are required for PDF export.${C_RESET}\n" "$PAD" >&2
+          sleep 1.2
+          continue
+        fi
+        mkdir -p "$SAVE_DIR"
+
+        start_spinner "📄 Generating text-only PDF..."
+        local ARTICLE_HTML SAFE_TITLE OUT_FILE
+        if [[ -n "$CACHED_HTML_FILE" && -s "$CACHED_HTML_FILE" ]]; then
+          ARTICLE_HTML=$(rdrview -T title,byline,body -H -u "$URL" < "$CACHED_HTML_FILE")
+        else
+          ARTICLE_HTML=$(rdrview -T title,byline,body -H "$URL")
+        fi
+        SAFE_TITLE=$(extract_safe_title "$ARTICLE_HTML")
+        OUT_FILE="$SAVE_DIR/${SITE_NAME}_${SAFE_TITLE}_$(date +%Y-%m-%d).pdf"
+
+        printf '%s' "$ARTICLE_HTML" \
+          | tr '\n' ' ' \
+          | sed -E 's/<img[^>]*>//gi' \
+          | pandoc -f html --metadata title="${SAFE_TITLE//_/ }" --pdf-engine=weasyprint -o "$OUT_FILE" 2>/dev/null
+        stop_spinner
+
+        printf "%s${C_GREEN}✅ Saved clean PDF to: %s${C_RESET}\n" "$PAD" "$OUT_FILE"
+        sleep 1.2
+        ;;
+      9)
+        [[ -n "$CACHED_HTML_FILE" ]] && rm -f "$CACHED_HTML_FILE" 2>/dev/null || true
+        run_mpv "$URL"
+        return 0
+        ;;
+      0)
+        [[ -n "$CACHED_HTML_FILE" ]] && rm -f "$CACHED_HTML_FILE" 2>/dev/null || true
+        clear_ui_area
+        return 0
+        ;;
+      *)
+        printf "%s${C_RED}Invalid choice.${C_RESET}\n" "$PAD" >&2
+        sleep 0.7
+        ;;
+    esac
+  done
+}
+
+# ==============================================================================
+# OUTER LOOP: Omnibox input (URL or DuckDuckGo search)
+# ==============================================================================
+while true; do
+
+  if [[ -z "$URL" ]]; then
+    CLIP_URL=""
+    if command -v wl-paste >/dev/null 2>&1 && [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+      CLIP_URL=$(wl-paste -n 2>/dev/null || true)
+    elif command -v xclip >/dev/null 2>&1; then
+      CLIP_URL=$(xclip -selection clipboard -o 2>/dev/null || true)
+    elif command -v xsel >/dev/null 2>&1; then
+      CLIP_URL=$(xsel --clipboard --output 2>/dev/null || true)
+    fi
+
+    clear
+    printf "\n\e[1;38;2;255;121;198m╭─ ⚡term-⇄-link▸🌑  🔮 Private Omnibox────────────────╮\e[0m\n"
+    printf "\e[1;38;2;255;121;198m│\e[0m \e[38;2;189;147;249mURL is read privately & never saved in bash history.\e[0m \e[1;38;2;255;121;198m│\e[0m\n"
+    printf "\e[1;38;2;255;121;198m╰──────────────────────────────────────────────────────╯\e[0m\n"
+
+    if [[ "$CLIP_URL" =~ ^https?:// ]]; then
+      read -r -p $'\e[1;36m[?] URL / Search\e[0m [\e[1;32mEnter = Clipboard\e[0m | \e[1;31m0 = Abort\e[0m]: ' URL < /dev/tty || URL=""
+      [[ "$URL" == "0" ]] && exit 0
+      URL="${URL:-$CLIP_URL}"
+    else
+      read -r -p $'\e[1;36m[?] URL / Search\e[0m [\e[1;31m0 = Abort\e[0m]: ' URL < /dev/tty || URL=""
+      [[ -z "$URL" || "$URL" == "0" ]] && exit 0
+    fi
+  fi
+
+  # Omnibox detection: search query vs. direct URL
+  if [[ "$URL" == *" "* ]] || [[ "$URL" != *"."* && "$URL" != *"://"* && "$URL" != "localhost"* ]]; then
+    HAS_ARG=0
+    if command -v ddgr >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+      start_spinner "🔍 Searching DuckDuckGo for '$URL'..."
+      SEARCH_JSON=$(ddgr --json --np -n 9 -- "$URL" 2>/dev/null || true)
+      stop_spinner
+
+      mapfile -t RESULTS < <(python3 -c '
+import json, sys
+try:
+    data = json.loads(sys.argv[1])
+    for item in data[:9]:
+        t = item.get("title", "").replace("\n", " ").strip()
+        u = item.get("url", "").strip()
+        if u:
+            print(f"{t}\t{u}")
+except Exception:
+    pass
+' "$SEARCH_JSON")
+
+      if [[ ${#RESULTS[@]} -eq 0 ]]; then
+        printf "\n\e[1;31mNo search results found for:\e[0m %s\n" "$URL"
+        sleep 1.2
+        URL=""
+        continue
+      fi
+
+      while true; do
+        clear
+        printf "\n\e[1;38;2;255;121;198m╭─ ⚡term-⇄-link▸🔍 🐣DUCKDUCKGO RESULTS: %s\e[0m\n" "$URL"
+        for i in "${!RESULTS[@]}"; do
+          TITLE="${RESULTS[$i]%%$'\t'*}"
+          RES_URL="${RESULTS[$i]#*$'\t'}"
+          printf "\e[1;38;2;255;121;198m│\e[0m \e[1;35m%d)\e[0m \e[1m%s\e[0m\n" "$((i + 1))" "$TITLE"
+          printf "\e[1;38;2;255;121;198m│\e[0m    \e[38;2;139;233;253m%s\e[0m\n" "$RES_URL"
+        done
+        printf "\e[1;38;2;255;121;198m╰──────────────────────────────────────────────────────╯\e[0m\n"
+
+        printf $'\e[1;36mSelect result (1-9)\e[0m [\e[1;31m0/⌫ = New Search / Back\e[0m]: '
+        IFS= read -rsn 1 SEL < /dev/tty || SEL=""
+        printf "\n"
+        [[ "$SEL" == $'\x7f' || "$SEL" == $'\x08' ]] && SEL="0"
+
+        if [[ -z "$SEL" || "$SEL" == "0" ]]; then
+          break
+        elif [[ "$SEL" =~ ^[1-9]$ ]] && [[ "$SEL" -le "${#RESULTS[@]}" ]]; then
+          SELECTED_URL="${RESULTS[$((SEL - 1))]#*$'\t'}"
+          route_url "$SELECTED_URL"
+        else
+          printf "\e[1;31mInvalid selection.\e[0m\n" >&2
+          sleep 0.7
+        fi
+      done
+    elif command -v w3m >/dev/null 2>&1; then
+      QUERY_ENC=$(printf '%s' "$URL" | sed 's/ /+/g')
+      w3m "https://duckduckgo.com{QUERY_ENC}" || true
+    else
+      echo "Error: Neither ddgr nor w3m is installed for web search." >&2
+    fi
+
+    URL=""
+    continue
+  fi
+
+
+  # Direct URL path
+  route_url "$URL"
+
+  [[ $HAS_ARG -eq 1 ]] && exit 0
+  URL=""
+done
