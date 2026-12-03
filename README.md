@@ -1,5 +1,6 @@
 # **⚡term-⇄-link ▸ 🔮**
-> **⚡ RAW INTERFACE // postsonde·** 
+> **⚡ RAW INTERFACE // postsonde·**
+> **Stateless Unix Philosophy: Modern web browsing is slow, noisy, and full of trackers. It inspects each URL and routes it straight to the best lightweight Unix tool for the job (`mpv`, `wiki-tui`, `w3m`, `zathura`, or `piper`), keeping every tool modular, fast, and decoupled.** 
 <div align="center">
  
 ![term-link Demo](term-link.gif)
