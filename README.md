@@ -39,7 +39,7 @@ Modern web browsing is slow, noisy, and full of trackers. **`⚡term-⇄-link▸
 
 ```text
   [ Newsboat ('o') ]  ──┐
-  [ w3m ('M' / Alt+M)]  ┼──▶   ⚡term-⇄-link▸ (Strip Trackers)
+  [ w3m ('M' / Alt+M)]  ┼──▶   ⚡term-⇄-link▸ 🔮 (Strip Trackers)
   [ tm (Omnibox)   ]  ──┘          │
        │                           ├──▶  *.wikipedia.org     ──▶  📚 wiki-tui
        ▼ (Keywords)                ├──▶  github / gitlab.com ──▶  🐙 Rendered README (w3m)
