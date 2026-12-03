@@ -111,6 +111,9 @@ When browsing inside **`w3m`** (opened via Option **`2` Full `w3m`**), pipe page
 
 Customize behavior persistently without editing the script itself by creating `~/.config/term-link/config` (see [`config.example`](config.example)):
 
+![Bash](https://img.shields.io/badge/Bash-000000?logo=gnubash&logoColor=50FA7B)
+![Shell](https://img.shields.io/badge/Shell-50FA7B)
+
 ```bash
 # ~/.config/term-link/config
 MPV_SPINNER=1                        # 1 = clean alternate screen + spinner, 0 = raw mpv console logs
@@ -126,11 +129,15 @@ SAVE_DIR="$HOME/Downloads/Articles"  # Target folder for Markdown & PDF exports
 ## 💻 Usage
 
 1. **Reload shell config once after setup:**
+
+![Bash](https://img.shields.io/badge/Bash-000000?logo=gnubash&logoColor=50FA7B)
+![Shell](https://img.shields.io/badge/Shell-50FA7B)
+
    ```bash
    source ~/.bashrc
    ```
-2. **Newsboat (`nb`):** Launch Newsboat with the rainbow banner and press **`o`** on any article to open it in `⚡term-⇄-link▸`. *(Multiple `⚡term-⇄-link▸` instances can run simultaneously alongside Newsboat.)*
-3. **Private Omnibox (`tm`):**
+3. **Newsboat (`nb`):** Launch Newsboat with the rainbow banner and press **`o`** on any article to open it in `⚡term-⇄-link▸`. *(Multiple `⚡term-⇄-link▸` instances can run simultaneously alongside Newsboat.)*
+4. **Private Omnibox (`tm`):**
    * `tm` → Paste a URL, press **`Enter`** for clipboard, or type keywords to search **DuckDuckGo**.
    * `MPV_SPINNER=0 tm` → Temporarily disable the alternate player screen to inspect raw `mpv` logs.
 
@@ -151,6 +158,9 @@ SAVE_DIR="$HOME/Downloads/Articles"  # Target folder for Markdown & PDF exports
 
 Make sure **Newsboat is closed**, open your terminal, and run:
 
+![Bash](https://img.shields.io/badge/Bash-000000?logo=gnubash&logoColor=50FA7B)
+![Shell](https://img.shields.io/badge/Shell-50FA7B)
+
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/postsonde/term-link/main/install.sh)
 ```
@@ -158,9 +168,14 @@ bash <(curl -fsSL https://raw.githubusercontent.com/postsonde/term-link/main/ins
 
 ### Local Clone & Installer CLI Options
 
+![Bash](https://img.shields.io/badge/Bash-000000?logo=gnubash&logoColor=50FA7B)
+![Shell](https://img.shields.io/badge/Shell-50FA7B)
+
 ```bash
 git clone https://://github.com/postsonde/term-link.git && cd term-link && ./install.sh
 ```
+![Bash](https://img.shields.io/badge/Bash-000000?logo=gnubash&logoColor=50FA7B)
+![Shell](https://img.shields.io/badge/Shell-50FA7B)
 
 ```text
 USAGE: ./install.sh [OPTION]
